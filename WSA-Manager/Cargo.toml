@@ -1,0 +1,24 @@
+[package]
+name = "wsa-manager"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+iced = { version = "0.12", features = ["tokio", "debug"] }
+tokio = { version = "1.0", features = ["full"] }
+reqwest = { version = "0.11", features = ["json", "stream"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+directories = "5.0"
+rfd = "0.14" 
+open = "5.1"
+chrono = "0.4"
+futures = "0.3"
+bytes = "1.5"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "z"
+strip = true
