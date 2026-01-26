@@ -21,8 +21,34 @@ on:
       wsa_ver:
         type: string
       gappsver:
-        type: string    
-        
+        type: string
+  workflow_dispatch:
+    inputs:
+      magisk_variant:
+        description: 'Magisk Variant (Only if Root Solution is magisk)'
+        required: true
+        default: 'official'
+        type: choice
+        options:
+          - official
+          - delta
+          - alpha
+      root_type:
+        description: 'Root Solution'
+        required: true
+        default: 'magisk'
+        type: choice
+        options:
+          - magisk
+          - apatch
+          - kernelsu
+          - none
+      include_gapps:
+        description: 'Include GApps'
+        required: true
+        default: true
+        type: boolean
+
 jobs:
   build:
     name: Build WSA
@@ -59,27 +85,55 @@ jobs:
           packages: e2fsprogs attr unzip qemu-utils python3-venv curl xmlstarlet
           version: 1.0
 
+      - name: Determine Build Arguments
+        id: args
+        run: |
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            echo "ARCH=x64" >> $GITHUB_OUTPUT
+            ROOT_TYPE="${{ inputs.root_type }}"
+            echo "ROOT=$ROOT_TYPE" >> $GITHUB_OUTPUT
+            
+            if [ "${{ inputs.include_gapps }}" == "true" ]; then
+              echo "GAPPS=--install-gapps" >> $GITHUB_OUTPUT
+            else
+              echo "GAPPS=" >> $GITHUB_OUTPUT
+            fi
+            
+            VARIANT="${{ inputs.magisk_variant }}"
+            if [ "$ROOT_TYPE" != "magisk" ]; then
+                VARIANT="stable" # Default safe value if root is not magisk
+            elif [ "$VARIANT" == "official" ]; then 
+                VARIANT="stable" 
+            fi
+            echo "MAGISKVER=$VARIANT" >> $GITHUB_OUTPUT
+            
+            echo "AMAZONFLAG=" >> $GITHUB_OUTPUT
+            echo "RELEASE_TYPE=WIF" >> $GITHUB_OUTPUT
+          else
+            echo "ARCH=${{ inputs.arch }}" >> $GITHUB_OUTPUT
+            echo "ROOT=${{ inputs.root }}" >> $GITHUB_OUTPUT
+            echo "GAPPS=${{ inputs.gapps }}" >> $GITHUB_OUTPUT
+            echo "MAGISKVER=${{ inputs.magiskver }}" >> $GITHUB_OUTPUT
+            echo "AMAZONFLAG=${{ inputs.amazonflag }}" >> $GITHUB_OUTPUT
+            echo "RELEASE_TYPE=WIF" >> $GITHUB_OUTPUT
+          fi
+
       - name: Check workflow inputs
         run: |
-          echo ${{ inputs.arch }}
-          echo ${{ inputs.gapps }}
-          echo ${{ inputs.root }}
-          echo ${{ inputs.insider }}
-          echo ${{ inputs.magiskver }}
-          echo ${{ inputs.devicemodel }}
-          echo ${{ inputs.amazonflag }}
-          echo ${{ inputs.compressformat }}
-          echo ${{ inputs.release_type }}
-          echo ${{ inputs.wsa_ver }}
-          echo ${{ inputs.gappsver }}
+          echo "ARCH=${{ steps.args.outputs.ARCH }}"
+          echo "GAPPS=${{ steps.args.outputs.GAPPS }}"
+          echo "ROOT=${{ steps.args.outputs.ROOT }}"
+          echo "MAGISKVER=${{ steps.args.outputs.MAGISKVER }}"
+          echo "AMAZONFLAG=${{ steps.args.outputs.AMAZONFLAG }}"
+          echo "RELEASE_TYPE=${{ steps.args.outputs.RELEASE_TYPE }}"
 
-      - name: Build WSA ${{ inputs.arch }} with GApps ${{ inputs.root }} 🏗️
+      - name: Build WSA ${{ steps.args.outputs.ARCH }} with GApps ${{ steps.args.outputs.ROOT }} 🏗️
         id: wsa
         working-directory: MagiskOnWSA
         run: |
           chmod -R 777 ./
           mkdir -p download
-          ./scripts/build.sh --arch ${{ inputs.arch }} --release-type WIF --magisk-ver ${{ inputs.magiskver }} ${{ inputs.gapps }} --root-sol ${{ inputs.root }} ${{ inputs.amazonflag }} --compress-format none
+          ./scripts/build.sh --arch ${{ steps.args.outputs.ARCH }} --release-type ${{ steps.args.outputs.RELEASE_TYPE }} --magisk-ver ${{ steps.args.outputs.MAGISKVER }} ${{ steps.args.outputs.GAPPS }} --root-sol ${{ steps.args.outputs.ROOT }} ${{ steps.args.outputs.AMAZONFLAG }} --compress-format none
 
       - name: Install Houdini and Process Images 🔧
         working-directory: MagiskOnWSA
@@ -182,134 +236,3 @@ jobs:
           append_body: false
           tag_name: ${{ env.WSA_TAG_WIN10 }}
           token: ${{ secrets.GITHUB_TOKEN }}
-
-#     - name: Pass to Windows 💸
-#       uses: actions/upload-artifact@v4
-#       with:
-#         name: ${{ steps.wsa.outputs.artifact }}-${{ steps.wsa.outputs.built }}
-#         path: MagiskOnWSA/output
-
-#    outputs:
-#      zipname: ${{ steps.wsa.outputs.artifact }}
-#      artifact_folder: ${{ steps.wsa.outputs.artifact_folder }}
-#      date: ${{ steps.date.outputs.date }}
-#      built: ${{ steps.wsa.outputs.built }}
-#      tag: ${{ env.WSA_TAG }}
-#      tagwin10: ${{ env.WSA_TAG_WIN10 }}
-#      wsaver: ${{ env.WSA_VER }}
-#     onedrivepath: ${{ env.DRIVE_FOLDER_PATH }}
-#      onedrivepathwin10: ${{ env.DRIVE_FOLDER_PATH_WIN10 }}
-
-#  make-pri:
-#    name: Merge PRI resources
-#    runs-on: windows-latest
-#    needs: build
-#    steps:
-#      - name: Checkout ♻️
-#        uses: actions/checkout@v6
-#
-#      - name: Download built artifact ⌛
-#        uses: actions/download-artifact@v4
-#        with:
-#          path: output
-#          name: ${{ needs.build.outputs.zipname }}-${{ needs.build.outputs.built }}
-#
-#      - name: Remove unused artifact ❌
-#        uses: geekyeggo/delete-artifact@v5
-#        with:
-#          name: ${{ needs.build.outputs.zipname }}-${{ needs.build.outputs.built }}
-#
-#      - name: Check Subdirectories and Directories 1
-#        run: tree /F ${{ github.workspace }}
-#
-#      - name: Check Subdirectories and Directories 2
-#        run: tree /F "${{ github.workspace }}\output\${{ needs.build.outputs.artifact_folder }}"
-#
-#      - name: Merge language and density resources 🧙🏻‍♂️
-#        run: |
-#          if ("${{ inputs.arch }}" -eq "x64") {
-#            (Start-Process pwsh.exe -NoNewWindow -PassThru -Args "-ExecutionPolicy Bypass -File MakePri.ps1" -WorkingDirectory "${{ github.workspace }}\output\${{ needs.build.outputs.artifact_folder }}").WaitForExit()
-#          } else {
-#            Copy-Item -Force "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\arm64\makepri.exe" "${{ github.workspace }}\output\${{ needs.build.outputs.artifact_folder }}"
-#          }
-          
-#      - name: Compact Images 💿
-#        run: |
-#         foreach ($Partition in 'system','product','system_ext','vendor') {
-#             Write-Output "Optimizing of $Partition..."
-#             Write-Output "SELECT VDISK FILE=`"${{ github.workspace }}\output\${{ needs.build.outputs.artifact_folder }}\$Partition.vhdx`"`
-#             ATTACH VDISK READONLY`
-#             COMPACT VDISK`
-#             DETACH VDISK" | Set-Content -Path "$Partition.txt" -Encoding Ascii
-#             Start-Process -NoNewWindow -Wait "diskpart.exe" -Args "/s $Partition.txt" -RedirectStandardOutput NUL
-#         }
-
-#      - name: Compress artifact for Windows 11 x64 Build📦
-#        run: 7z a -t7z -mx=6 -m0=LZMA2 -ms=on -mmt=8 -- "${{ needs.build.outputs.zipname }}.7z" .\output\*
-
-#      - name: Setup rclone 🎚️
-#        uses: AnimMouse/setup-rclone@v1.9.0
-#        with:
-#             rclone_config: ${{ secrets.RCLONE_CONFIG }}
-#
-#      - name: Upload build to OneDrive for Windows 11 x64 Build⏫
-#        run: |
-#           echo ${{ needs.build.outputs.onedrivepath }}
-#           rclone copy ${{ needs.build.outputs.zipname }}.7z OneDrive:"${{ needs.build.outputs.onedrivepath }}" --create-empty-src-dirs
-#        env:
-#           RCLONE_CONFIG_PASS: ${{ secrets.RCLONE_CONFIG_PASS }}
-
-#      - name: Upload Windows 11 x64 build to release 🤌
-#        uses: softprops/action-gh-release@v2
-#        with:
-#          files: ${{ needs.build.outputs.zipname }}.7z
-#          fail_on_unmatched_files: true
-#          append_body: false
-#          tag_name: ${{ needs.build.outputs.tag }}
-#          token: ${{ secrets.GITHUB_TOKEN }}
-
-#      - name: Check Subdirectories and Directories 3
-#        run: tree /F ${{ github.workspace }}
-
-#      - name: Check Subdirectories and Directories 4
-#        run: tree /F "${{ github.workspace }}\output\${{ needs.build.outputs.artifact_folder }}"
-        
-#      - name: Run WSA Windows 10 PowerShell Patch Script
-#        run: |
-#          Write-Output "`r`nPatching Windows 10 AppxManifest file..."
-#          $outputDir = "${{ github.workspace }}\output\${{ needs.build.outputs.artifact_folder }}"
-#          $xml = [xml](Get-Content "$outputDir\AppxManifest.xml")
-#          $nsm = New-Object Xml.XmlNamespaceManager($xml.NameTable)
-#          $nsm.AddNamespace('rescap', "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities")
-#          $nsm.AddNamespace('desktop6', "http://schemas.microsoft.com/appx/manifest/desktop/windows10/6")
-#          $node = $xml.Package.Capabilities.SelectSingleNode("rescap:Capability[@Name='customInstallActions']", $nsm)
-#          $xml.Package.Capabilities.RemoveChild($node) | Out-Null
-#          $node = $xml.Package.Extensions.SelectSingleNode("desktop6:Extension[@Category='windows.customInstall']", $nsm)
-#          $xml.Package.Extensions.RemoveChild($node) | Out-Null
-#          $xml.Package.Dependencies.TargetDeviceFamily.MinVersion = "10.0.19041.264"
-#          $xml.Save("$outputDir\AppxManifest.xml")
-#          Write-Output "`r`nDownloading modifided DLL file..."
-#          $ProgressPreference = 'SilentlyContinue'
-#          Invoke-WebRequest -Uri "https://github.com/MustardChef/WSAPatch/raw/main/DLLs%20for%20WSABuilds/winhttp.dll" -OutFile "$outputDir\WSAClient\winhttp.dll"
-#          Invoke-WebRequest -Uri "https://github.com/MustardChef/WSAPatch/raw/main/DLLs%20for%20WSABuilds/WsaPatch.dll" -OutFile "$outputDir\WSAClient\WsaPatch.dll"
-#          Invoke-WebRequest -Uri "https://github.com/MustardChef/WSAPatch/raw/main/DLLs%20for%20WSABuilds/icu.dll" -OutFile "$outputDir\WSAClient\icu.dll"
-#        shell: pwsh
-
-#      - name: Compress artifact for Windows 10 x64 Build📦
-#        run: 7z a -t7z -mx=6 -m0=LZMA2 -ms=on -mmt=8 -sdel -- "${{ needs.build.outputs.zipname }}_Windows_10.7z" .\output\*
-
-#      - name: Upload build to OneDrive for Windows 10 x64 Build⏫
-#        run: |
-#              echo ${{ needs.build.outputs.onedrivepathwin10 }}
-#              rclone copy ${{ needs.build.outputs.zipname }}_Windows_10.7z OneDrive:"${{ needs.build.outputs.onedrivepathwin10 }}" --create-empty-src-dirs
-#        env:
-#           RCLONE_CONFIG_PASS: ${{ secrets.RCLONE_CONFIG_PASS }}
-        
-#      - name: Upload Windows 10 x64 build to release 🤌
-#        uses: softprops/action-gh-release@v2
-#        with:
-#          files: ${{ needs.build.outputs.zipname }}_Windows_10.7z
-#          fail_on_unmatched_files: true
-#          append_body: false
-#          tag_name: ${{ needs.build.outputs.tagwin10 }}
-#          token: ${{ secrets.GITHUB_TOKEN }}
